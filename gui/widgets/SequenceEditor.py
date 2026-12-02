@@ -105,6 +105,19 @@ class Dock(gui.widgets.Dock.ListConfigDockExtension):
 
 
         self.showCompiledCodeButton = Design.IconButton("🗔", self.showCompiledCode)
+
+        self.showRepeatedCodeButton = Design.Button(
+            "Code ×N",
+            size="small"
+        )
+        self.showRepeatedCodeButton.setToolTip(
+            "Show generated code for the selected number of repetitions"
+        )
+        self.showRepeatedCodeButton.clicked.connect(
+            self.showRepeatedCompiledCode
+        )
+        self.showRepeatedCodeButton.setEnabled(False)
+
         self.showCompiledCodeButton.setToolTip("Compile and show code")
         self.showCompiledCodeButton.setEnabled(False)
 
@@ -120,6 +133,7 @@ class Dock(gui.widgets.Dock.ListConfigDockExtension):
                 self.showCompiledCodeButton,
                 QtW.QLabel("Repeat:"),
                 self.repeatCount,
+                self.showRepeatedCodeButton,
                 self.repeatRunButton
             )
         )
@@ -210,6 +224,7 @@ class Dock(gui.widgets.Dock.ListConfigDockExtension):
         isValidSelection = newSelection is not None and not crate.sequences[newSelection]["isDir"]
         self.repeatRunButton.setEnabled(isValidSelection)
         self.showCompiledCodeButton.setEnabled(isValidSelection)
+        self.showRepeatedCodeButton.setEnabled(isValidSelection)
         super().changeSelection(newSelection)
         if isValidSelection:
             self.configWidget.alignPorts()
@@ -251,6 +266,30 @@ class Dock(gui.widgets.Dock.ListConfigDockExtension):
             log(e)
             return
         Viewer.Dialog(compiledCode).exec()
+
+
+    def showRepeatedCompiledCode(self):
+        seqName = self.list.currentSelection
+
+        if seqName is None:
+            return
+
+        repetitions = self.repeatCount.value()
+
+        try:
+            compiledCode, codeID, duration = (
+                gui.compiler.compileCode(
+                    seqName,
+                    repetitions=repetitions
+                )
+            )
+        except Exception as e:
+            log(e)
+            return
+
+        Viewer.Dialog(compiledCode).exec()
+
+    
 
     def configChange(self, option, value):
         super().configChange(option, value)
