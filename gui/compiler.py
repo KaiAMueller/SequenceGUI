@@ -344,7 +344,7 @@ def getDurationValue(seqName, seqStack=None):
         value = 0
         for segName, segData in crate.sequences[seqName]["segments"].items():
             if segData["enabled"]:
-                if segData["type"] == "portstate":
+                if segData["type"] in ("portstate", "triggerwait"):
                     value += getSegmentDurationValue(segData)
                 elif segData["type"] == "subsequence":
                     value += getSubsequenceDurationValue(segData, copy.deepcopy(seqStack))
