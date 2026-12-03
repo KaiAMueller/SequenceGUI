@@ -86,9 +86,9 @@ class Dock(gui.widgets.Dock.ListConfigDockExtension):
 
         # Repeat execution controls
         self.repeatCount = QtW.QSpinBox()
-        self.repeatCount.setRange(1, 10000)
+        self.repeatCount.setRange(1, 1_000_000)
         self.repeatCount.setValue(10)
-        self.repeatCount.setFixedWidth(75)
+        self.repeatCount.setFixedWidth(110)
         self.repeatCount.setToolTip(
             "Number of repetitions in one ARTIQ experiment"
         )
