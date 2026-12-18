@@ -9,7 +9,7 @@ from .device.Mirny import Mirny, MirnyCPLD
 from .device.RPC import RPC
 from .device.Sampler import Sampler
 from .device.TTL import TTL
-from .device.Urukul import Urukul, UrukulCPLD
+from .device.Urukul import AD9912, Urukul, UrukulCPLD
 from .device.Zotino import Zotino
 from .event.CurrentDriver import CurrentDriverEvent
 from .event.Fastino import FastinoEvent
@@ -18,6 +18,7 @@ from .event.RPC import RPCEvent
 from .event.Sampling import SampleEvent
 from .event.TTL import TTLEvent, TTLTriggerEvent
 from .event.Urukul import UrukulEvent, UrukulRamEvent, UrukulSweepEvent
+from .event.AD9912 import AD9912Event
 from .event.Wait import WaitEvent
 from .event.Zotino import ZotinoEvent
 
@@ -155,6 +156,12 @@ def addDevice(
                 if cpldName not in urukulCplds:
                     urukulCplds[cpldName] = UrukulCPLD(cpldName)
                 device = Urukul(deviceName, urukulCplds[cpldName])
+            elif crate.labsetup[portName]["module"] == "artiq.coredevice.ad9912":
+                deviceName = crate.labsetup[portName]["device"]
+                cpldName = crate.device_db[deviceName]["arguments"]["cpld_device"]
+                if cpldName not in urukulCplds:
+                    urukulCplds[cpldName] = UrukulCPLD(cpldName)
+                device = AD9912(deviceName, urukulCplds[cpldName])
             elif crate.labsetup[portName]["module"] == "artiq.coredevice.sampler":
                 samplerDeviceName = crate.labsetup[portName]["device"]
                 if samplerDeviceName in usedSamplers:
@@ -321,6 +328,18 @@ def generateAndAppendCurrentEvents(segment, devicesDict, events):
                     phase=portState["phase"] if "phase" in portState else None,
                     attenuation=(portState["attenuation"] if "attenuation" in portState else None),
                 )
+
+        elif crate.labsetup[portName]["module"] == "artiq.coredevice.ad9912":
+            event = AD9912Event(
+                time=segment["time"],
+                duration=segment["duration"],
+                device=device,
+                switch=portState.get("switch"),
+                freq=portState.get("freq"),
+                phase=portState.get("phase"),
+                attenuation=portState.get("attenuation"),
+            )
+
         elif crate.labsetup[portName]["module"] == "artiq.coredevice.adf5356":
             almaznyDeviceName = None
             if "useAlmazny" in portState and portState["useAlmazny"]:

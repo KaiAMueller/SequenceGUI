@@ -16,6 +16,7 @@ from gui.widgets.Log import log
 allowedModuleList = [
     "artiq.coredevice.ttl",
     "artiq.coredevice.ad9910",
+    "artiq.coredevice.ad9912",
     "artiq.coredevice.zotino",
     "artiq.coredevice.fastino",
     "artiq.coredevice.sampler",
@@ -33,6 +34,7 @@ DEFAULT_CONFIG_TYPES = {
     "artiq.coredevice.zotino": Zotino.Config,
     "artiq.coredevice.fastino": Fastino.Config,
     "artiq.coredevice.ad9910": Urukul.Config,
+    "artiq.coredevice.ad9912": Urukul.Config,
     "artiq.coredevice.sampler": Sampler.Config,
     "artiq.coredevice.adf5356": Mirny.Config,
 }

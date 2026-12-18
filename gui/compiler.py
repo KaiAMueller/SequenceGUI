@@ -2,6 +2,7 @@ import copy
 import os
 from datetime import datetime, timedelta
 from typing import Optional
+import math
 
 try:
     import sipyco.pc_rpc as rpc
@@ -659,6 +660,7 @@ def compilePortStateDict(seqName, segName, portStateDict):
         "custom.CurrentDriver": compileDAC,
         "artiq.coredevice.sampler": compileSampler,
         "artiq.coredevice.ad9910": compileUrukul,
+        "artiq.coredevice.ad9912": compileAD9912,
         "artiq.coredevice.adf5356": compileMirny,
     }
     compiledDict = {}
@@ -783,6 +785,71 @@ def compileUrukul(portName, portState):
             compiledPortState["mode"] = "ram_execute"
             compiledPortState["ram_profile"] = portState["ram_profile"]
     return compiledPortState
+
+
+def compileAD9912(portName, portState):
+    defaults = crate.Sequences.DEFAULT_PORTSTATE_VALUES[
+        "artiq.coredevice.ad9912"
+    ]
+    state = {**defaults, **portState}
+
+    def readNumber(key):
+        value = Input.getValueFromState(
+            state[key],
+            reader=eval,
+            replacer=Variables.replacer,
+        )
+
+        try:
+            value = float(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                f"{portName}: invalid AD9912 {key}"
+            ) from None
+
+        if not math.isfinite(value):
+            raise ValueError(
+                f"{portName}: invalid AD9912 {key}"
+            )
+
+        return value
+
+    compiledPortState = {
+        "switch": state["switch"] if state["switch_enable"] else None,
+        "attenuation": None,
+        "freq": None,
+        "phase": None,
+    }
+
+    if state["attenuation_enable"]:
+        attenuation = readNumber("attenuation")
+
+        if not 0 <= attenuation <= 31.5:
+            raise ValueError(
+                f"{portName}: attenuation must be 0–31.5 dB"
+            )
+
+        compiledPortState["attenuation"] = attenuation
+
+    if state["freq_enable"]:
+        freq = readNumber("freq")
+        phase = readNumber("phase")
+
+        if freq < 0:
+            raise ValueError(
+                f"{portName}: frequency must be non-negative"
+            )
+
+        if not 0 <= phase <= 1:
+            raise ValueError(
+                f"{portName}: phase must be between 0 and 1"
+            )
+
+        compiledPortState["freq"] = freq
+        compiledPortState["phase"] = phase
+
+    return compiledPortState
+
 
 
 def compileMirny(portName, portState):

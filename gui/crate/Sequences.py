@@ -75,6 +75,22 @@ DEFAULT_PORTSTATE_VALUES["artiq.coredevice.ad9910"] = {
     "ram_destination": "RAM_DEST_POWASF",
     "ram_mode": "RAM_MODE_RAMPUP",
 }
+
+DEFAULT_PORTSTATE_VALUES["artiq.coredevice.ad9912"] = {
+    "switch_enable": True,
+    "switch": True,
+    "attenuation_enable": False,
+    "attenuation": {
+        "text": "10",
+        "unit": {"text": "dB", "factor": 1}
+    },
+    "freq_enable": True,
+    "freq": {
+        "text": "100",
+        "unit": {"text": "MHz", "factor": 1e6}
+    },
+    "phase": "0.0",
+}
 DEFAULT_PORTSTATE_VALUES["artiq.coredevice.adf5356"] = {
     "switch_enable": True,
     "freq_enable": True,
