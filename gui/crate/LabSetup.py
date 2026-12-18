@@ -29,6 +29,7 @@ DEFAULT_VALUES["custom.CurrentDriver"].update(copy.deepcopy(DEFAULT_VALUES["arti
 DEFAULT_VALUES["custom.CurrentDriver"]["calibration_unit_text"] = "mA"
 DEFAULT_VALUES["artiq.coredevice.sampler"] = {}
 DEFAULT_VALUES["artiq.coredevice.ad9910"] = {}
+DEFAULT_VALUES["artiq.coredevice.ad9912"] = {}
 DEFAULT_VALUES["artiq.coredevice.adf5356"] = {
     "hasAlmazny": False,
 }

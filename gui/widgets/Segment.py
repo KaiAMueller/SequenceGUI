@@ -17,6 +17,7 @@ import gui.widgets.PortState.Mirny as Mirny
 import gui.widgets.PortState.Sampler as Sampler
 import gui.widgets.PortState.TTL as TTL
 import gui.widgets.PortState.Urukul as Urukul
+import gui.widgets.PortState.AD9912 as AD9912
 import gui.widgets.PortState.Zotino as Zotino
 import gui.widgets.RPC
 import gui.widgets.LabSetup
@@ -146,6 +147,7 @@ class PortStates(Widget):
         "artiq.coredevice.zotino": Zotino.Widget,
         "artiq.coredevice.fastino": Fastino.Widget,
         "artiq.coredevice.ad9910": Urukul.Widget,
+        "artiq.coredevice.ad9912": AD9912.Widget,
         "artiq.coredevice.adf5356": Mirny.Widget,
         "artiq.coredevice.sampler": Sampler.Widget,
         "custom.CurrentDriver": CurrentDriver.Widget,

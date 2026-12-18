@@ -79,7 +79,7 @@ def generate(deviceDbData):
                 }
                 if ttl_test_port is None:
                     ttl_test_port = key
-        if "module" in device_db[key] and device_db[key]["module"] in ["artiq.coredevice.ad9910", "artiq.coredevice.adf5356"]:
+        if "module" in device_db[key] and device_db[key]["module"] in ["artiq.coredevice.ad9910", "artiq.coredevice.ad9912", "artiq.coredevice.adf5356"]:
             if "RF" not in data["labsetup"]:
                 data["labsetup"]["RF"] = {
                     "isDir": True

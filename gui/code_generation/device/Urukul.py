@@ -44,6 +44,30 @@ class Urukul(Device):
         self.need_init = True
 
 
+
+class AD9912(Device):
+    """AD9912 channel sharing the Urukul CPLD,
+    without AD9910 RAM helpers."""
+
+    def __init__(self, name, cpld):
+        super().__init__(name, [cpld])
+        self.cpld = cpld
+        self.cpld.addChannel(self)
+        self.need_init = False
+
+    def needInit(self):
+        self.need_init = True
+
+    def generateInitCode(self):
+        if not self.need_init:
+            return ""
+
+        return f"""
+        self.{self.name}.init()
+        delay(1 * ms)"""
+
+
+
 class UrukulCPLD(Device):
     def __init__(self, name):
         super().__init__(name)

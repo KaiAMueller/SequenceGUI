@@ -129,7 +129,6 @@ Always check the output signal before using it in an experiment."""
         )
         
         # sweep duration field
-        self.configWidgets["sweep_duration_label"] = QtW.QLabel("Sweep Duration")
         self.configWidgets["sweep_duration"] = Input.UnitValueField(
             default=self.getValue("sweep_duration"),
             allowedUnits=[
