@@ -97,7 +97,7 @@ def load(newCratePath=None):
             return_message += f"⚠ no readable {fileName} (or backup) found\n"
 
     try:
-        newDeviceDb = open(_join(newCratePath, "device_db.py"), "r", encoding="utf-8").read()
+        newDeviceDb = Path(_join(newCratePath, "device_db.py")).read_text(encoding="utf-8")
     except OSError:
         success = False
         return_message += "⚠ no device_db.py file found\n"

@@ -1,14 +1,8 @@
 import copy
 import time
-import os
 
-import numpy as np
 import PySide6.QtCore as QtC
 import PySide6.QtWidgets as QtW
-import PySide6.QtGui as QtG
-
-import threading
-from pathlib import Path
 
 import gui.artiq_master_manager as artiq_master_manager
 import gui.compiler
@@ -19,7 +13,8 @@ import gui.widgets.Input as Input
 import gui.widgets.RPC as RPC
 import gui.widgets.SequenceEditor as SequenceEditor
 import gui.widgets.Viewer as Viewer
-from gui.scan_plan import build_scan_plan
+from gui.boolean_values import is_boolean, state_text
+from gui.scan_plan import CORE_SCAN_LIMIT, apply_scan_point, build_scan_plan, iter_scan_points, scan_size
 
 currentlyRunningVariables = None
 
@@ -53,22 +48,25 @@ class Dock(Dock.ListConfigDockExtension):
         dock = self
 
         self.runButton = Design.RunButton()
-        self.runButton.setToolTip("Compile and run selected multirun")
+        self.runButton.setText("▶ Queue")
+        self.runButton.setFont(Design.ValueFont())
+        self.runButton.setToolTip("Queue one ARTIQ experiment per scan point")
         self.runButton.setEnabled(False)
         self.runButton.clicked.connect(self.run)
 
-        # New Core Scan preview button
         self.coreScanPreviewButton = Design.Button(
-            "Core Scan: Preview",
+            "Preview",
             size="medium"
         )
         self.coreScanPreviewButton.setToolTip(
-            "Preview all scan values for single-job execution"
+            "Core Scan: preview all scan points in execution order"
         )
         self.coreScanPreviewButton.setEnabled(False)
         self.coreScanPreviewButton.clicked.connect(self.previewCoreScan)
 
         self.coreScanRunButton = Design.RunButton()
+        self.coreScanRunButton.setText("▶ Core")
+        self.coreScanRunButton.setFont(Design.ValueFont())
 
         self.coreScanRunButton.setToolTip(
             "Execute the entire scan in one ARTIQ experiment"
@@ -79,9 +77,6 @@ class Dock(Dock.ListConfigDockExtension):
         self.coreScanRunButton.clicked.connect(
             self.runCoreScan
         )
-
-
-
 
         self.setRightWidget(
             Design.HBox(
@@ -112,28 +107,47 @@ class Dock(Dock.ListConfigDockExtension):
 
 
     def previewCoreScan(self):
-        import traceback
-
-        print("[Core Scan] Button clicked", flush=True)
-
-        try:
-            if self.configWidget is None:
-                print("[Core Scan] No MultiRun widget selected")
-                return
-
-            print("[Core Scan] Starting preview", flush=True)
+        if self.configWidget is not None:
             self.configWidget.previewCoreScan()
-            print("[Core Scan] Preview finished", flush=True)
-
-        except Exception:
-            print(traceback.format_exc(), flush=True)
 
     def showCoreScanCode(self):
         if self.configWidget is not None:
-            self.configWidget.previewCoreScan(
-                show_code=True
-            )
+            self.configWidget.previewCoreScan(show_code=True)
 
+
+class ScanPreview(Design.DialogDesign):
+    """Display every point in the same order used for submission."""
+
+    def __init__(self, sequence, points, total_duration):
+        super().__init__("Core Scan Preview", "🔁")
+        names = list(points[0]["parameters"])
+        self.table = QtW.QTableWidget(len(points), len(names) + 1)
+        self.table.setHorizontalHeaderLabels([*names, "Duration (s)"])
+        self.table.setSelectionBehavior(QtW.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.horizontalHeader().setMinimumSectionSize(max(85, 550 // (len(names) + 1)))
+        self.table.setEditTriggers(QtW.QAbstractItemView.EditTrigger.NoEditTriggers)
+        for row, point in enumerate(points):
+            cells = [
+                state_text(v) if isinstance(v, bool) else str(v)
+                for v in (point["parameters"][name] for name in names)
+            ]
+            cells.append(f'{point["duration"]:.9g}')
+            for col, value in enumerate(cells):
+                item = QtW.QTableWidgetItem(value)
+                item.setTextAlignment(QtC.Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(row, col, item)
+        self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        done = Design.Button("Done")
+        done.clicked.connect(self.accept)
+        self.frameLayout.addWidget(QtW.QLabel(
+            f"{sequence}  ·  {len(points)} points  ·  {total_duration:.9g} s total"
+        ))
+        self.frameLayout.addWidget(self.table)
+        self.frameLayout.addWidget(done)
+        self.resize(620, min(500, 140 + 34 * len(points)))
 
 
 class Widget(Design.VBox):
@@ -163,6 +177,7 @@ class Widget(Design.VBox):
                 Design.Spacer(),
                 Viewer.InfoButton(crate.multiruns[self.name]),
             ),
+            Design.HintText("Variables in one dimension step together. The last dimension changes fastest."),
             self.dimensionWidgetsLayout,
             self.addDimensionButton,
             Design.Spacer(),
@@ -179,8 +194,7 @@ class Widget(Design.VBox):
 
     def addDimensionWidget(self, dimension):
         self.dimensionWidgets[dimension] = Dimension(dimension, self.name)
-        pos = sorted(list(self.dimensionWidgets.keys())).index(dimension)
-        self.dimensionWidgetsLayout.layout().insertWidget(pos, self.dimensionWidgets[dimension])
+        self.dimensionWidgetsLayout.layout().addWidget(self.dimensionWidgets[dimension])
 
     def deleteDimensionWidget(self, dimension):
         self.dimensionWidgetsLayout.layout().removeWidget(self.dimensionWidgets[dimension])
@@ -196,128 +210,55 @@ class Widget(Design.VBox):
         else:
             Design.errorDialog("Error", "Not implemented.")
 
-    
+    def selectSequence(self, title):
+        return Design.comboBoxDialog(
+            title,
+            "Select a sequence to scan",
+            [name for name, data in crate.sequences.items() if not data.get("isDir", False)],
+            defaultOption=SequenceEditor.dock.list.currentSelection,
+        )
+
+    def coreScanPlan(self):
+        if crate.MultiRun.getValue(self.name, "mode") != "scan":
+            raise ValueError("Only scan mode is supported.")
+        return build_scan_plan(
+            crate.MultiRun.getValue(self.name, "dimensions"),
+            variables=crate.variables,
+            max_points=CORE_SCAN_LIMIT,
+        )
 
     def previewCoreScan(self, show_code=False):
-
-        if crate.MultiRun.getValue(self.name, "mode") != "scan":
-            Design.errorDialog(
-                "Core Scan",
-                "Only scan mode is supported."
-            )
-            return
-
-        dimensions = crate.MultiRun.getValue(
-            self.name, "dimensions"
-        )
-
         try:
-            scan_plan = build_scan_plan(dimensions)
-        except (ValueError, TypeError, KeyError) as e:
+            plan = self.coreScanPlan()
+            sequence = self.selectSequence("Core Scan")
+            if not sequence:
+                return
+            points = gui.compiler.compileScanPoints(sequence, plan)
+            code, _, duration = gui.compiler.generateCoreScanCode(sequence, points)
+            if show_code:
+                Viewer.Dialog(code).exec()
+            else:
+                ScanPreview(sequence, points, duration).exec()
+        except Exception as e:
             Design.errorDialog("Core Scan Error", str(e))
+
+    def scanRun(self):
+        if currentlyRunningVariables is not None:
+            Design.errorDialog("MultiRun", "Another MultiRun is already active.")
             return
-
-        # Limit this initial preview to small scans.
-        if len(scan_plan) > 100:
-            Design.errorDialog(
-                "Core Scan",
-                "The initial preview supports at most 100 scan points."
-            )
-            return
-
-        # Select the sequence to scan.
-        sequence = Design.comboBoxDialog(
-            "Core Scan",
-            "Select a sequence to scan",
-            list(crate.sequences.keys()),
-            defaultOption=SequenceEditor.dock.list.currentSelection,
-        )
-
+        sequence = self.selectSequence("MultiRun")
         if not sequence:
             return
-
         try:
-            compiled_points = gui.compiler.compileScanPoints(
-                sequence, scan_plan
-            )
-        except Exception as e:
-            Design.errorDialog("Core Scan Error", str(e))
-            return
-
-        lines = []
-
-        for point in compiled_points[:10]:
-
-            parameters = ", ".join(
-                f"{name} = {value}"
-                for name, value in point["parameters"].items()
-            )
-
-            lines.append(
-                f"Point {point['index'] + 1}: "
-                f"{parameters}, "
-                f"duration = {point['duration']:.3f} s"
-            )
-
-        total_duration = sum(
-            point["duration"]
-            for point in compiled_points
-        )
-
-
-        # Generate the complete single-job experiment.
-        try:
-            import ast
-
-            code, codeID, combined_duration = (
-                gui.compiler.compileCoreScanCode(
-                    sequence,
-                    scan_plan
-                )
-            )
-
-            # Verify that the generated Python is syntactically valid.
-            ast.parse(code)
-
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            Design.errorDialog(
-                "Core Scan Generation Error",
-                str(e)
-            )
-            return
-
-
-        message = (
-            f"Sequence: {sequence}\n"
-            f"Scan points: {len(compiled_points)}\n"
-            f"Total duration: {total_duration:.3f} s\n\n"
-            + "\n".join(lines)
-        )
-
-        if show_code:
-            Viewer.Dialog(code).exec()
-        else:
-            Design.infoDialog("Core Scan Preview", message)
-
-
-    
-    def scanRun(self):
-        sequence = Design.comboBoxDialog(
-            "Sequence",
-            "Select a sequence to multirun",
-            list(crate.sequences.keys()),
-            defaultOption=SequenceEditor.dock.list.currentSelection,
-        )
-        if sequence is None or sequence == "":
-            return
-        if not self.checkScanValidity():
-            return
-        if not Design.confirmationDialog(
-            "Scan",
-            f'MultiRun sequence "{sequence}"? This will include {self.getRunCount()} runs.',
-        ):
+            dimensions = crate.MultiRun.getValue(self.name, "dimensions")
+            runCount = scan_size(dimensions)
+            if not Design.confirmationDialog(
+                "Scan", f'MultiRun sequence "{sequence}"? This will queue {runCount} runs.'
+            ):
+                return
+            points = iter_scan_points(dimensions, variables=crate.variables)
+        except (ValueError, KeyError, TypeError, OverflowError) as e:
+            Design.errorDialog("MultiRun", str(e))
             return
         pre_compile_rpc = crate.Sequences.getSequenceValue(sequence, "pre_compile_rpc")
         wait_for_pre_compile_rpc_finish = False
@@ -327,184 +268,53 @@ class Widget(Design.VBox):
                     "Pre-Compile RPC",
                     f'Pre-Compile RPC "{pre_compile_rpc}" is not in normal mode, means they will all run in parallel. Wait for each RPC completion before compiling next?',
                 )
-        linespaces = []
-        steps = []
-        for dimData in crate.MultiRun.getValue(self.name, "dimensions").values():
-            steps_ = int(dimData["steps"])
-            linespaces.append(
-                {
-                    variableName: (
-                        np.linspace(
-                            float(variableData["min"]),
-                            float(variableData["max"]),
-                            steps_,
-                        )
-                        if variableData["mode"] == "linear"
-                        else variableData["datalist"]
-                    )
-                    for variableName, variableData in dimData["variables"].items()
-                }
-            )
-            steps.append(steps_)
+        self.queueScan(sequence, points, runCount, pre_compile_rpc, wait_for_pre_compile_rpc_finish)
+
+    def queueScan(self, sequence, points, runCount, pre_compile_rpc, wait_for_rpc):
         global currentlyRunningVariables
+        progress = Design.ProgressDialog("Scan", "Queueing runs...")
+        cancelled = False
+
+        def cancel():
+            nonlocal cancelled
+            cancelled = True
+
+        progress.onClose = cancel
+        progress.show()
         currentlyRunningVariables = copy.deepcopy(crate.variables)
-        progressDialog = Design.ProgressDialog("Scan", "Queueing runs...")
-        cancelQueueing = False
-
-        def setCancelQueueing():
-            nonlocal cancelQueueing
-            cancelQueueing = True
-
-        progressDialog.onClose = setCancelQueueing
-        progressDialog.show()
-        runCount = self.getRunCount()
-        i = 0
-        while i < runCount:
-            if cancelQueueing:
-                Design.infoDialog(
-                    "Linear Scan",
-                    f"Queueing cancelled. {i} out of {runCount} runs queued.",
-                )
-                break
-            for j, dimData in enumerate(list(crate.MultiRun.getValue(self.name, "dimensions").values())):
-                divisor = 1
-                for k in range(
-                    j + 1,
-                    len(list(crate.MultiRun.getValue(self.name, "dimensions").values())),
-                ):
-                    divisor *= steps[k]
-                for variableName in dimData["variables"].keys():
-                    value = linespaces[j][variableName][(i // divisor) % steps[j]]
-                    currentlyRunningVariables[variableName]["value"] = str(value)
-            if wait_for_pre_compile_rpc_finish and RPC.isRPCActive(pre_compile_rpc):
-                time.sleep(0.1)
-            else:
+        try:
+            for index, parameters in enumerate(points):
+                while not cancelled and wait_for_rpc and RPC.isRPCActive(pre_compile_rpc):
+                    time.sleep(0.1)
+                    QtC.QCoreApplication.processEvents()
+                if cancelled:
+                    Design.infoDialog("Scan", f"Cancelled after {index} of {runCount} runs.")
+                    break
+                apply_scan_point(currentlyRunningVariables, parameters)
                 gui.compiler.compileAndRun(sequence)
-                progressDialog.setProgress((i + 1) / runCount)
-                i += 1
-            QtC.QCoreApplication.processEvents()
-        progressDialog.close()
-        currentlyRunningVariables = None
-
+                progress.setProgress((index + 1) / runCount)
+                QtC.QCoreApplication.processEvents()
+        finally:
+            currentlyRunningVariables = None
+            progress.close()
 
     def runCoreScan(self):
-
-        # Do not execute when the test device_db is active.
         if artiq_master_manager.test_mode:
-            Design.errorDialog(
-                "Core Scan",
-                "Test device_db is active. "
-                "Cannot run on hardware."
-            )
+            Design.errorDialog("Core Scan", "Test device_db is active. Cannot run on hardware.")
             return
-
-        if crate.MultiRun.getValue(self.name, "mode") != "scan":
-            Design.errorDialog(
-                "Core Scan",
-                "Only scan mode is supported."
-            )
-            return
-
-        dimensions = crate.MultiRun.getValue(
-            self.name, "dimensions"
-        )
-
-        # First implementation: one dimension only.
-        if len(dimensions) != 1:
-            Design.errorDialog(
-                "Core Scan",
-                "Core Scan currently supports "
-                "exactly one dimension."
-            )
-            return
-
-        if not self.checkScanValidity():
-            return
-
         try:
-            scan_plan = build_scan_plan(dimensions)
-
-        except (ValueError, TypeError, KeyError) as e:
-            Design.errorDialog("Core Scan Error", str(e))
-            return
-
-        if not 1 <= len(scan_plan) <= 100:
-            Design.errorDialog(
+            plan = self.coreScanPlan()
+            sequence = self.selectSequence("Core Scan")
+            if not sequence:
+                return
+            if not Design.confirmationDialog(
                 "Core Scan",
-                "Use between 1 and 100 scan points "
-                "for this initial implementation."
-            )
-            return
-
-        # Select the experiment to scan.
-        sequence = Design.comboBoxDialog(
-            "Core Scan",
-            "Select a sequence to scan",
-            [
-                name
-                for name, data in crate.sequences.items()
-                if not data.get("isDir", False)
-            ],
-            defaultOption=SequenceEditor.dock.list.currentSelection,
-        )
-
-        if not sequence:
-            return
-
-        if not Design.confirmationDialog(
-            "Core Scan",
-            f"Execute '{sequence}' with "
-            f"{len(scan_plan)} scan points "
-            f"in ONE ARTIQ experiment?"
-        ):
-            return
-
-        try:
-            codeID = gui.compiler.submitCoreScan(
-                sequence,
-                scan_plan
-            )
-
+                f"Execute '{sequence}' with {len(plan)} points in one ARTIQ experiment?",
+            ):
+                return
+            gui.compiler.submitCoreScan(sequence, plan)
         except Exception as e:
-            import traceback
-            traceback.print_exc()
-
-            Design.errorDialog(
-                "Core Scan Error",
-                str(e)
-            )
-            return
-
-        if codeID is not None:
-            print(
-                f"[Core Scan] Submitted {sequence} "
-                f"with {len(scan_plan)} points "
-                f"(codeID={codeID})",
-                flush=True
-            )
-
-
-
-
-
-
-    def checkScanValidity(self):
-        for dimName, dimData in crate.MultiRun.getValue(self.name, "dimensions").items():
-            for variableName, variableData in dimData["variables"].items():
-                if variableData["mode"] == "data list":
-                    if int(dimData["steps"]) != len(variableData["datalist"]):
-                        Design.errorDialog(
-                            "Error",
-                            f"Dimension \"{dimName}\" has {dimData['steps']} steps, but data list for variable \"{variableName}\" has {len(variableData['datalist'])} values.",
-                        )
-                        return False
-        return True
-
-    def getRunCount(self):
-        runCount = 1
-        for dimData in crate.MultiRun.getValue(self.name, "dimensions").values():
-            runCount *= int(dimData["steps"])
-        return runCount
+            Design.errorDialog("Core Scan Error", str(e))
 
 
 class Dimension(Design.Frame):
@@ -593,11 +403,15 @@ class Variable(Design.HBox):
         self.name = name
         self.dimension = dimension
         self.multirun = multirun
+        boolean = is_boolean(crate.variables.get(name, {}))
+        modes = ["OFF / ON", "ON / OFF", "data list"] if boolean else ["linear", "data list"]
         self.modeField = Input.ComboBox(
-            itemsGenerateFunction=lambda: ["linear", "data list"],
+            itemsGenerateFunction=lambda: modes,
             default=crate.MultiRun.getVariableValue(self.multirun, self.dimension, self.name, "mode"),
             changedCallback=lambda mode: crate.MultiRun.VariableValueChange(self.multirun, self.dimension, self.name, "mode", mode),
         )
+        if boolean:
+            self.modeField.setToolTip("Alternate states at each step or enter an explicit list.")
         self.minField = Input.TextField(
             default=crate.MultiRun.getVariableValue(self.multirun, self.dimension, self.name, "min"),
             reader=eval,
@@ -611,8 +425,23 @@ class Variable(Design.HBox):
             dontUpdateMetrics=True,
         )
         datalist = crate.MultiRun.getVariableValue(self.multirun, self.dimension, self.name, "datalist")
+
+        def describe(values):
+            if not values:
+                return "empty"
+            if boolean:
+                try:
+                    labels = [state_text(v) for v in values]
+                except ValueError:
+                    return "Invalid list"
+                if len(labels) <= 3:
+                    return ", ".join(labels)
+                return f"{labels[0]} ... {labels[-1]} ({len(labels)} points)"
+            return f"{values[0]} ... {values[-1]} ({len(values)} points)"
+
         self.datalistField = Input.DatalistEditor(
-            textGenerator=lambda d: (f"{d[0]} ... {d[-1]} ({len(d)} Points)" if len(d) != 0 else "empty"),
+            boolean=boolean,
+            textGenerator=describe,
             default=datalist,
             changedCallback=lambda value: crate.MultiRun.VariableValueChange(self.multirun, self.dimension, self.name, "datalist", value),
         )

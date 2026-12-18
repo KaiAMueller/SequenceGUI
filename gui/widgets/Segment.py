@@ -42,7 +42,8 @@ class Widget(Design.Frame):
 
         self.jsonButton = Viewer.InfoButton(crate.sequences[self.sequence.name]["segments"][self.name])
 
-        self.configWidgets["enabled"] = Input.ToggleButton(
+        self.configWidgets["enabled"] = Variables.BooleanButton(
+            labelWidth=48,
             default=crate.Sequences.segmentGet(self.sequence.name, self.name, "enabled"),
             changedCallback=lambda value: crate.Sequences.SegmentValueChange(self.sequence.name, self.name, "enabled", value),
         )
@@ -83,6 +84,8 @@ class Widget(Design.Frame):
     def updateWidgetsEnabled(self, enabled=None):
         if enabled is None:
             enabled = crate.Sequences.segmentGet(self.sequence.name, self.name, "enabled")
+        # A conditional segment must remain editable even when its default is OFF.
+        enabled = isinstance(enabled, dict) or Variables.previewState(enabled) is True
         for w in self.findChildren(QtW.QWidget):
             toEnabledClasses = [
                 QtW.QLineEdit,
@@ -365,6 +368,7 @@ class Subsequence(Widget):
             changedCallback=lambda value: crate.Sequences.SegmentValueChange(self.sequence.name, self.name, "repeats", value),
         )
         self.configWidgets["duration"].setReadOnly(True)
+        self.refreshDuration()
 
         self.contentWidget.layout().addWidget(
             Design.VBox(
@@ -379,10 +383,14 @@ class Subsequence(Widget):
             )
         )
 
+    def refreshDuration(self):
+        segment = crate.sequences[self.sequence.name]["segments"][self.name]
+        self.configWidgets["duration"].set(crate.Sequences.displayDuration(segment))
+
     def segmentValueChange(self, valueName, newValue):
-        if valueName == "duration":
-            newValue["text"] = f'{float(newValue["text"]):.3f}'
         super(Subsequence, self).segmentValueChange(valueName, newValue)
+        if valueName in ("duration", "repeats", "subsequence"):
+            self.refreshDuration()
 
 
 class TriggerWait(Widget):

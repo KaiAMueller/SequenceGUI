@@ -19,6 +19,9 @@ import gui.widgets.Playlist as Playlist
 import gui.widgets.SequenceEditor as SequenceEditor
 import gui.widgets.Variables as Variables
 import gui.widgets.Viewer as Viewer
+from gui.widgets.VariableTooltip import VariableTooltip
+from gui.boolean_values import is_boolean, parse_boolean
+from gui.scan_plan import apply_scan_point
 from gui.widgets.Log import log
 
 dock = None
@@ -80,6 +83,12 @@ class Server:
         print(*args)
 
     def run(self, *args, **kargs):
+        self._run(None, args, kargs)
+
+    def runScanPoint(self, index, /, *args, **kargs):
+        self._run(index, args, kargs)
+
+    def _run(self, scan_index, args, kargs):
         if "codeID" in kargs:
             codeID = kargs["codeID"]
         else:  
@@ -96,6 +105,12 @@ class Server:
                 runVariables = copy.deepcopy(crate.variables)
                 if codeID is None:
                     codeID = "manual"
+            if scan_index is not None:
+                if currentRun is None or currentRun.get("scan_plan") is None:
+                    raise ValueError("No matching Core Scan for this RPC.")
+                # Scripts may outlive the point that started them.
+                runVariables = copy.deepcopy(runVariables)
+                apply_scan_point(runVariables, currentRun["scan_plan"][scan_index])
             script = crate.RPC.getScript(rpcName)
             mode = crate.RPC.getValue(rpcName, "mode")
             if managers[rpcName]["activeThreadOrProcess"] is not None:
@@ -145,6 +160,7 @@ class Server:
 
     def setVariable(self, name, value):
         try:
+            value = parse_boolean(value) if is_boolean(crate.variables[name]) else str(value)
             crate.Variables.ValueChange(name, "value", value)
         except Exception as e:
             log(e)
@@ -377,6 +393,7 @@ class SegmentWidget(Design.HBox):
         self.textLabel = QtW.QLabel(name)
         self.textLabel.setFont(Design.SmallLabelFont())
         self.previewWidget = QtW.QPushButton()
+        VariableTooltip(self.previewWidget)
         self.previewWidget.setFont(Design.SmallValueFont())
         self.updatePreviewWidget()
         self.previewWidget.clicked.connect(self.openConfig)

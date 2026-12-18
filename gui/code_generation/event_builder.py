@@ -183,16 +183,18 @@ def addDevice(
             devicesDict[portName] = device
 
 
-def generateEventsRecursive(sequenceJson, devicesDict, events):
-    for segment in sequenceJson:
+def generateEventsRecursive(sequenceJson, devicesDict, events, scan_index=None):
+    for index, segment in enumerate(sequenceJson):
         if "ports" in segment:
-            generateAndAppendCurrentEvents(segment, devicesDict, events)
+            generateAndAppendCurrentEvents(segment, devicesDict, events, scan_index)
         elif "input_ttl" in segment:
             generateTriggerWaitEvent(segment, devicesDict, events)
         elif "subsequence" in segment:
             if segment["repeats"] > 0:
                 subEvents = []
-                generateEventsRecursive(segment["subsequence"], devicesDict, subEvents)
+                # Only the outer Core Scan wrappers carry point parameters.
+                point = index if "parameters" in segment else scan_index
+                generateEventsRecursive(segment["subsequence"], devicesDict, subEvents, point)
                 events.append(
                     {
                         "time": segment["time"],
@@ -216,7 +218,7 @@ def generateTriggerWaitEvent(segment, devicesDict, events):
     events.append({"time": segment["time"], "duration": segment["duration"], "events": [event]})
 
 
-def generateAndAppendCurrentEvents(segment, devicesDict, events):
+def generateAndAppendCurrentEvents(segment, devicesDict, events, scan_index=None):
     currentEvents = []
     for rpcName, rpcData in segment["rpcs"].items():
         event = RPCEvent(
@@ -226,6 +228,7 @@ def generateAndAppendCurrentEvents(segment, devicesDict, events):
             name=rpcName,
             args=rpcData["args"],
             kargs=rpcData["kargs"],
+            scan_index=scan_index,
         )
         currentEvents.append(event)
     for portName, portState in segment["ports"].items():

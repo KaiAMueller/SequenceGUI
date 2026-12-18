@@ -67,25 +67,28 @@ def generateBuildCode(devices):
     return buildCode
 
 
-def generatePrepareCode(events, name="", jsonString="", firstTime=True):
+def generatePrepareCode(events, name="", jsonString="", firstTime=True, core_scan=False):
     prepareCode = ""
     if firstTime:
-        prepareCode += f"""self.set_dataset("sequenceJson", '{jsonString}')"""
+        prepareCode += f"""self.set_dataset("sequenceJson", {jsonString!r})"""
 
     # set time stamp indices
     indexCounter = 0
     for currentEvents in events:
         if "repeats" in currentEvents:
-            for event in currentEvents["events"]:
-                if type(event) is dict:
-                    event["timeIndex"] = indexCounter
-                else:
-                    event.timeIndex = indexCounter
+            if core_scan:
+                # A nested sequence can have different timing at every point.
+                # Delimit indices to distinguish point 1 / step 10 from 11 / 0.
+                prefix = name or "core_scan_"
+                currentEvents["name"] = f"{prefix}{indexCounter}_"
             if not settings.getRelativeTimestampsEnabled():
                 prepareCode += f"""
         self.duration_{currentEvents["name"]} = self.core.seconds_to_mu({currentEvents["single_duration"]})
         self.timestamp_{name}{indexCounter} = self.core.seconds_to_mu({currentEvents["time"]})"""
-            prepareCode += generatePrepareCode(currentEvents["events"], currentEvents["name"], firstTime=False)
+            prepareCode += generatePrepareCode(
+                currentEvents["events"], currentEvents["name"],
+                firstTime=False, core_scan=core_scan,
+            )
             currentEvents["timeIndex"] = indexCounter
             indexCounter += 1
         else:
@@ -93,7 +96,8 @@ def generatePrepareCode(events, name="", jsonString="", firstTime=True):
                 if type(event) is dict:
                     event["timeIndex"] = indexCounter
                 else:
-                    event.timeIndex = indexCounter
+                    # Sampler uses this index to name its buffer and datasets.
+                    event.timeIndex = f"{name}{indexCounter}" if core_scan else indexCounter
             if settings.getRelativeTimestampsEnabled():
                 timeCursorShift = sum([event.getTimeCursorShift() for event in currentEvents["events"]])
                 delay = currentEvents["duration"] - timeCursorShift
@@ -176,18 +180,21 @@ def generateRunCode(events, name="", forLoopIndex=0, start_time_variable="start_
     return runCode
 
 
-def generateAnalyzeCode(events):
+def generateAnalyzeCode(events, firstTime=True):
     analyzeCode = ""
 
     # get and append the analyze code of every event
     for currentEvents in events:
         if "repeats" in currentEvents:
-            analyzeCode += generateAnalyzeCode(currentEvents["events"])
+            analyzeCode += generateAnalyzeCode(currentEvents["events"], firstTime=False)
         else:
             for event in currentEvents["events"]:
                 code = event.generateAnalyzeCode()
                 if code is not None:
                     analyzeCode += code
+
+    if not firstTime:
+        return analyzeCode
 
     if analyzeCode == "":
         analyzeCode = """
@@ -215,7 +222,7 @@ def generateFunctionCode(devices):
     return "\n".join(functions)
 
 
-def generateCode(seqName, sequenceJson, codeID):
+def generateCode(seqName, sequenceJson, codeID, *, core_scan=False):
     jsonString = json.dumps(sequenceJson)
 
     event_builder.preProccess(sequenceJson)
@@ -223,7 +230,7 @@ def generateCode(seqName, sequenceJson, codeID):
 
     importCode = generateImportCode(events)
     buildCode = generateBuildCode(devices)
-    prepareCode = generatePrepareCode(events, name="", jsonString=jsonString)
+    prepareCode = generatePrepareCode(events, jsonString=jsonString, core_scan=core_scan)
     initCode = generateInitCode(devices)
     runCode = generateRunCode(events)
     analyzeCode = generateAnalyzeCode(events)
