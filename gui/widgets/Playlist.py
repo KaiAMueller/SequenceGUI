@@ -28,8 +28,8 @@ STATUS_COLORS = {
 dock = None
 
 
-def sequenceCompiled(codeID, seqName, variables):
-    dock.runObserver.addRunInfo(str(codeID), seqName, variables)
+def sequenceCompiled(codeID, seqName, variables, scan_plan=None):
+    dock.runObserver.addRunInfo(str(codeID), seqName, variables, scan_plan)
     if Config.getDockConfig(Git.title, Git.auto_commit_on_run):
         Git.dock.commitOnRun()
     
@@ -83,11 +83,12 @@ class RunObserver:
         self.runs = {}
         self.currentRun = None
 
-    def addRunInfo(self, codeID, seqName, variables):
+    def addRunInfo(self, codeID, seqName, variables, scan_plan=None):
         self.runs[codeID] = {
             "seqName": seqName,
             "codeID": codeID,
             "variables": variables,
+            "scan_plan": scan_plan,
         }
 
     def getRunInfo(self, codeID):

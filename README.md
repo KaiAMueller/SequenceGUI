@@ -48,10 +48,36 @@ With a click on the plus-symbol at the bottom you can select an entry from the d
 Create Python scripts that can be selected and run as RPC inside the sequence.
 
 ### Variables
-Here you can define variables to replace numbers in your sequence.
+Create a variable in **Variables** and choose **Numeric** or **Boolean**. A new variable starts at 0. Changing it to Boolean gives it an OFF default. Click the default to toggle it.
+
+Right-click an ON/OFF button in the sequence and select a Boolean variable. A bound control shows a name such as `$Gate`. Hover over a variable in the sequence to see its full name. Boolean buttons also show the default state. Numeric aliases show the corresponding variable path. To remove the binding, click the bound control and choose **Fixed ON** or **Fixed OFF**. A single variable can control several buttons.
+
+- For TTL outputs, right-click the state directly. The Lab Setup inversion setting still applies.
+- For Urukul AD9910, Urukul AD9912 and Mirny, open the port configuration and enable **Set Switch**. Right-click the ON/OFF button beside it. With **Set Switch** disabled the sequence leaves the switch unchanged.
+- For whole segments, right-click the ON/OFF button at the top. An OFF segment skips its actions and duration. To switch an output off explicitly, keep the segment enabled and set the output to OFF.
+
+Existing fixed settings and text variables remain valid. Save a backup before using bindings in an existing crate. Older GUI versions cannot interpret the new variable references.
 
 ### Multi Run
-Here you can configure multi runs to scan a variable.
+Choose **scan** mode and add at least one variable to each dimension. All variables in the same dimension step together. Separate dimensions produce every combination, with the last dimension changing fastest. Each variable can appear once per scan.
+
+For example, enter `Freq` in a frequency field set to MHz and `Phase` in the phase field. Bind the channel switch to a Boolean variable called `Gate`. Then configure the following scan.
+
+| Dimension | Steps | Variable | Mode | Values |
+| --- | ---: | --- | --- | --- |
+| dim0 | 3 | Freq | linear | 4 to 6 |
+| dim0 | 3 | Phase | data list | 0, 0.25, 0.5 |
+| dim1 | 2 | Gate | OFF / ON | OFF, ON |
+
+This gives six points. Each frequency and phase pair runs once with the switch OFF and once with it ON. To alternate states along a single dimension, put `Gate` in that dimension and use **OFF / ON** or **ON / OFF**. For a custom pattern, choose **data list** and enter one value per step, such as `OFF, ON, ON`. Boolean lists also accept `0` and `1` or `false` and `true`.
+
+- **Preview** lists each point and its duration in execution order. The code button displays the generated experiment. Both work offline.
+- **Core** submits one experiment for up to 100 points across all dimensions. Each point needs a positive duration. The generated `sequenceJson` records each point's parameters. Sequence RPCs receive that point's variables in `runVariables`.
+- **Queue** submits one experiment per point. Use it for longer scans or sequences with a pre-compilation RPC.
+
+Core Scan points run consecutively. Outputs keep their last state between points unless a segment changes them. Include explicit starting and final states where needed.
+
+To run the offline tests in the SequenceGUI Python environment, use `python -m unittest discover -s tests -p "test_*.py"`. They use Qt offscreen and a mock scheduler.
 
 ### Table Sequence View
 A table view of the sequence for overview.

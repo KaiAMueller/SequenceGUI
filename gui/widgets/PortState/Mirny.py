@@ -54,8 +54,7 @@ class Widget(PortState.Widget):
         )
 
         # switch toggle
-        self.configWidgets["switch"] = Input.ToggleButton(
-            states=["ON", "OFF"],
+        self.configWidgets["switch"] = Variables.BooleanButton(
             default=self.getValue("switch"),
             changedCallback=lambda value: crate.Sequences.PortStateValueChange(
                 self.segment.sequence.name,
@@ -129,7 +128,7 @@ class Widget(PortState.Widget):
 
     def updatePreviewWidget(self):
         text = generatePreviewText(self.getData())
-        self.previewWidget.setText(text)
+        Variables.setSwitchPreview(self.previewWidget, text, self.getData())
 
     def valueChange(self, valueName, newValue):
         super(Widget, self).valueChange(valueName, newValue)
@@ -143,7 +142,7 @@ class Widget(PortState.Widget):
 def getTableViewInfo(data):
     tv = {
         "text": generatePreviewText(data),
-        "color": (0, 1, 0) if data["switch_enable"] and data["switch"] else (0, 0, 0),
+        "color": Variables.previewColor(data["switch"]) if data["switch_enable"] else (0, 0, 0),
     }
     tv["next_text"] = tv["text"]
     tv["next_color"] = tv["color"]
@@ -158,7 +157,7 @@ def generatePreviewText(data):
     text = ""
     if switch_enable:
         switch = data["switch"]
-        text += ("ON" if switch else "OFF") + "\n"
+        text += Variables.previewText(switch) + "\n"
     if attenuation_enable:
         attenuation = data["attenuation"]
         text += util.unitValueToText(attenuation) + "\n"

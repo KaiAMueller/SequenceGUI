@@ -1,3 +1,4 @@
+import ast
 import copy
 import os
 from datetime import datetime, timedelta
@@ -23,6 +24,7 @@ import gui.widgets.MultiRun as MultiRun
 import gui.widgets.Playlist as Playlist
 import gui.widgets.RPC as RPC
 import gui.widgets.Variables as Variables
+from gui.scan_plan import CORE_SCAN_LIMIT, apply_scan_point
 from gui.widgets.Log import log
 
 
@@ -223,6 +225,10 @@ def compileScanPoints(sequence_name, scan_plan):
 
     if not scan_plan:
         raise ValueError("Scan plan is empty")
+    if len(scan_plan) > CORE_SCAN_LIMIT:
+        raise ValueError(f"Core Scan supports up to {CORE_SCAN_LIMIT} total points.")
+    if crate.Sequences.getSequenceValue(sequence_name, "pre_compile_rpc") is not None:
+        raise ValueError("Core Scan does not support a pre-compilation RPC.")
 
     # Make an independent copy of the crate variables.
     scan_variables = copy.deepcopy(crate.variables)
@@ -234,30 +240,18 @@ def compileScanPoints(sequence_name, scan_plan):
 
         for index, parameters in enumerate(scan_plan):
 
-            # Apply the current scan point.
-            for name, value in parameters.items():
-                if name not in scan_variables:
-                    raise ValueError(
-                        f"Unknown scan variable: {name}"
-                    )
+            if not parameters or parameters.keys() != scan_plan[0].keys():
+                raise ValueError(f"Inconsistent variables at scan point {index + 1}.")
 
-                if scan_variables[name].get("isDir", False):
-                    raise ValueError(
-                        f"Cannot scan a variable directory: {name}"
-                    )
-
-                scan_variables[name]["value"] = str(value)
-
-            # Compile only; do not generate a Python experiment
-            # or submit anything to the scheduler.
-            events = compileSequence(
-                sequence_name,
-                TimeRunner()
-            )
+            try:
+                apply_scan_point(scan_variables, parameters)
+                events = compileSequence(sequence_name, TimeRunner())
+            except ValueError as exc:
+                raise ValueError(f"Scan point {index + 1}: {exc}") from exc
 
             if events is None or len(events) == 0:
                 raise ValueError(
-                    f"Cannot compile scan point {index + 1}"
+                    f"Scan point {index + 1} has no enabled segments or a cyclic subsequence."
                 )
 
             duration = (
@@ -288,15 +282,11 @@ def compileCoreScanCode(sequence_name, scan_plan):
     together as one experiment.
     """
 
-    if not scan_plan:
-        raise ValueError("Scan plan is empty")
+    return generateCoreScanCode(sequence_name, compileScanPoints(sequence_name, scan_plan))
 
-    # Compile every scan point using its own variables.
-    compiled_points = compileScanPoints(
-        sequence_name,
-        scan_plan
-    )
 
+def generateCoreScanCode(sequence_name, compiled_points):
+    """Generate from the exact same points shown in the preview."""
     combined_sequence = []
     current_time = 0.0
 
@@ -313,6 +303,7 @@ def compileCoreScanCode(sequence_name, scan_plan):
         # Reuse SequenceGUI's existing subsequence structure.
         combined_sequence.append({
             "name": f"core_scan_{point['index']}",
+            "parameters": point["parameters"],
             "time": current_time,
             "single_duration": duration,
             "duration": duration,
@@ -331,8 +322,10 @@ def compileCoreScanCode(sequence_name, scan_plan):
     code = gui.code_generation.artiq_code_generator.generateCode(
         sequence_name,
         combined_sequence,
-        codeID
+        codeID,
+        core_scan=True,
     )
+    ast.parse(code)
 
     return code, codeID, current_time
 
@@ -342,18 +335,6 @@ def submitCoreScan(sequence_name, scan_plan):
     """
     Submit the complete scan as one ARTIQ experiment.
     """
-
-    # A pre-compilation RPC currently expects the ordinary
-    # per-run workflow. Do not silently skip it.
-    pre_rpc = crate.Sequences.getSequenceValue(
-        sequence_name, "pre_compile_rpc"
-    )
-
-    if pre_rpc is not None:
-        raise ValueError(
-            "Core Scan does not yet support sequences "
-            "with a pre-compilation RPC."
-        )
 
     # Generate the combined experiment.
     code, codeID, duration = compileCoreScanCode(
@@ -391,7 +372,8 @@ def submitCoreScan(sequence_name, scan_plan):
     Playlist.sequenceCompiled(
         codeID,
         sequence_name,
-        copy.deepcopy(crate.variables)
+        copy.deepcopy(crate.variables),
+        scan_plan=copy.deepcopy(scan_plan),
     )
 
     try:
@@ -560,7 +542,7 @@ def getDurationValue(seqName, seqStack=None):
         seqStack.append(seqName)
         value = 0
         for segName, segData in crate.sequences[seqName]["segments"].items():
-            if segData["enabled"]:
+            if Variables.resolveBoolean(segData["enabled"], f"{seqName}/{segName}"):
                 if segData["type"] in ("portstate", "triggerwait"):
                     value += getSegmentDurationValue(segData)
                 elif segData["type"] == "subsequence":
@@ -593,7 +575,7 @@ def compileSequence(seqName, timeRunner, seqStack=None):
         seqStack.append(seqName)
     compiledSeq = []
     for segName, segData in crate.sequences[seqName]["segments"].items():
-        if segData["enabled"]:
+        if Variables.resolveBoolean(segData["enabled"], f"{seqName}/{segName}"):
             if segData["type"] == "portstate":
                 compiledSeg = compilePortStateSegment(seqName, segName, segData, timeRunner)
             elif segData["type"] == "subsequence":
@@ -671,7 +653,7 @@ def compilePortStateDict(seqName, segName, portStateDict):
 
 def compileTTL(portName, portState):
     return {
-        "state": portState["state"] ^ crate.LabSetup.get(portName, "inverted"),
+        "state": Variables.resolveBoolean(portState["state"], portName) ^ crate.LabSetup.get(portName, "inverted"),
     }
 
 
@@ -750,7 +732,7 @@ def compileSampler(portName, portState):
 
 def compileUrukul(portName, portState):
     compiledPortState = {}
-    compiledPortState["switch"] = portState["switch"] if portState["switch_enable"] else None
+    compiledPortState["switch"] = Variables.resolveBoolean(portState["switch"], portName) if portState["switch_enable"] else None
     compiledPortState["attenuation"] = Input.getValueFromState(portState["attenuation"], reader=eval, replacer=Variables.replacer) if portState["attenuation_enable"] else None
     compiledPortState["mode"] = "normal"
     if portState["mode_enable"]:
@@ -815,7 +797,7 @@ def compileAD9912(portName, portState):
         return value
 
     compiledPortState = {
-        "switch": state["switch"] if state["switch_enable"] else None,
+        "switch": Variables.resolveBoolean(state["switch"], portName) if state["switch_enable"] else None,
         "attenuation": None,
         "freq": None,
         "phase": None,
@@ -856,7 +838,7 @@ def compileMirny(portName, portState):
     compiledPortState = {}
     compiledPortState["freq"] = Input.getValueFromState(portState["freq"], reader=eval, replacer=Variables.replacer) if portState["freq_enable"] else None
     compiledPortState["attenuation"] = Input.getValueFromState(portState["attenuation"], reader=eval, replacer=Variables.replacer) if portState["attenuation_enable"] else None
-    compiledPortState["switch"] = portState["switch"] if portState["switch_enable"] else None
+    compiledPortState["switch"] = Variables.resolveBoolean(portState["switch"], portName) if portState["switch_enable"] else None
     compiledPortState["skipInit"] = portState["skipInit"] if "skipInit" in portState else False
     compiledPortState["useAlmazny"] = (portState["useAlmazny"] if "useAlmazny" in portState else False) and crate.labsetup[portName]["hasAlmazny"]
     return compiledPortState

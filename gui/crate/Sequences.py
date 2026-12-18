@@ -308,7 +308,7 @@ class SegmentAdd(crate.Actions.Action):
                 action["segdata"]["subsequence"],
             )
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.addNewSegment(action["segname"], action["segdata"], action["index"])
 
     def inverse(action):
@@ -347,7 +347,7 @@ class SegmentDelete(crate.Actions.Action):
                 None,
             )
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.deleteSegment(action["segname"])
 
     def inverse(action):
@@ -377,7 +377,7 @@ class SegmentIndexChange(crate.Actions.Action):
         seqData = crate.sequences[action["seqname"]]
         seqData["segments"] = util.setIndexOfKeyInDict(seqData["segments"], action["segname"], action["newindex"])
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.segmentIndexChanged(action["segname"], action["newindex"])
 
     def inverse(action):
@@ -389,6 +389,20 @@ def segmentGet(seqName, segName, valueName):
     if valueName not in segment:
         segment[valueName] = copy.deepcopy(DEFAULT_SEGMENT_VALUES[valueName])
     return segment[valueName]
+
+
+def displayDuration(segment):
+    """Recalculate collapsed subsequences when a Boolean default changes."""
+    if segment["type"] == "subsequence" and segment.get("subsequence"):
+        from gui.compiler import getSubsequenceDurationValue
+
+        try:
+            seconds = getSubsequenceDurationValue(segment)
+            return SegmentValueChange.durationState(seconds)
+        except (KeyError, TypeError, ValueError):
+            # Incomplete subsequences can still be edited.
+            pass
+    return segment["duration"]
 
 
 class SegmentValueChange(crate.Actions.Action):
@@ -505,10 +519,15 @@ class SegmentValueChange(crate.Actions.Action):
         newDuration = 0
         if subsequence in d:
             for segData in d[subsequence]["segments"].values():
-                newDuration += Input.getValueFromState(segData["duration"], reader=eval, replacer=Variables.replacer)
+                if Variables.previewState(segData["enabled"]):
+                    newDuration += Input.getValueFromState(segData["duration"], reader=eval, replacer=Variables.replacer)
             repeats = d[seqName]["segments"][segName]["repeats"]
             repeatsValue = Input.getValueFromState(repeats, reader=eval, replacer=Variables.replacer)
             newDuration *= repeatsValue
+        return SegmentValueChange.durationState(newDuration)
+
+    @staticmethod
+    def durationState(newDuration):
         if newDuration > 1:
             return {"text": str(newDuration), "unit": {"text": "s", "factor": 1}}
         elif newDuration > 1e-3 or newDuration == 0:
@@ -544,7 +563,7 @@ class SegmentValueChange(crate.Actions.Action):
                 action["newvalue"],
             )
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).segmentValueChange(action["valuename"], action["newvalue"])
         for postAction in action["postactions"]:
             crate.executeAction(postAction)
@@ -588,7 +607,7 @@ class PortStateAdd(crate.Actions.Action):
     def do(action):
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["ports"][action["portname"]] = action["portdata"]
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).addPortState(action["portname"])
 
     def inverse(action):
@@ -619,7 +638,7 @@ class PortStateDelete(crate.Actions.Action):
     def do(action):
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["ports"].pop(action["portname"])
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).deletePortState(action["portname"])
 
     def inverse(action):
@@ -669,7 +688,7 @@ class PortStateValueChange(crate.Actions.Action):
             crate.executeAction(preaction)
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["ports"][action["portname"]][action["valuename"]] = action["newvalue"]
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).getPortState(action["portname"]).valueChange(action["valuename"], action["newvalue"])
         for postaction in action["postactions"]:
             crate.executeAction(postaction)
@@ -714,7 +733,7 @@ class RPCAdd(crate.Actions.Action):
     def do(action):
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["rpcs"][action["rpcname"]] = action["rpcdata"]
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).addRPC(action["rpcname"])
 
     def inverse(action):
@@ -745,7 +764,7 @@ class RPCDelete(crate.Actions.Action):
     def do(action):
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["rpcs"].pop(action["rpcname"])
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).deleteRPC(action["rpcname"])
 
     def inverse(action):
@@ -795,7 +814,7 @@ class RPCValueChange(crate.Actions.Action):
             crate.executeAction(preaction)
         crate.sequences[action["seqname"]]["segments"][action["segname"]]["rpcs"][action["rpcname"]][action["valuename"]] = action["newvalue"]
         gui.crate.FileManager.saveSequences()
-        if gui.widgets.SequenceEditor.dock.configWidget.name == action["seqname"]:
+        if getattr(gui.widgets.SequenceEditor.dock.configWidget, "name", None) == action["seqname"]:
             gui.widgets.SequenceEditor.dock.configWidget.getSegment(action["segname"]).getRPC(action["rpcname"]).valueChange(action["valuename"], action["newvalue"])
         for postaction in action["postactions"]:
             crate.executeAction(postaction)

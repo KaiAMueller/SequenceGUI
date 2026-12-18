@@ -21,8 +21,7 @@ class Widget(PortState.Widget):
         )
 
         # switch toggle
-        self.configWidgets["switch"] = Input.ToggleButton(
-            states=["ON", "OFF"],
+        self.configWidgets["switch"] = Variables.BooleanButton(
             default=self.getValue("switch"),
             changedCallback=self.getChangedCallback("switch"),
         )
@@ -236,7 +235,8 @@ Always check the output signal before using it in an experiment."""
         self.updateRamDurationPreviewLabel()
 
     def updatePreviewWidget(self):
-        self.previewWidget.setText(generatePreviewText(self.getData()))
+        text = generatePreviewText(self.getData())
+        Variables.setSwitchPreview(self.previewWidget, text, self.getData())
 
     def valueChange(self, valueName, newValue):
         super(Widget, self).valueChange(valueName, newValue)
@@ -262,7 +262,7 @@ Always check the output signal before using it in an experiment."""
 def getTableViewInfo(data):
     tv = {
         "text": generatePreviewText(data, sweep_show="current"),
-        "color": (0, 1, 0) if data["switch_enable"] and data["switch"] else (0, 0, 0),
+        "color": Variables.previewColor(data["switch"]) if data["switch_enable"] else (0, 0, 0),
     }
     tv["next_color"] = tv["color"]
     if data["mode"] == "Sweep frequency":
@@ -282,7 +282,7 @@ def generatePreviewText(data, sweep_show="all"):
         text = ""
         if switch_enable:
             switch = data["switch"]
-            text += ("ON" if switch else "OFF") + "\n"
+            text += Variables.previewText(switch) + "\n"
         if attenuation_enable:
             attenuation = data["attenuation"]
             text += util.unitValueToText(attenuation) + "\n"

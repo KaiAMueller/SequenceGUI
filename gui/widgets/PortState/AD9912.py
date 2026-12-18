@@ -18,7 +18,6 @@ class Widget(PortState.Widget):
 
         for key, states in [
             ("switch_enable", ["Set Switch", "Switch"]),
-            ("switch", ["ON", "OFF"]),
             ("attenuation_enable", ["Set Attenuation", "Attenuation"]),
             ("freq_enable", ["Set Frequency / Phase", "Frequency / Phase"]),
         ]:
@@ -28,6 +27,10 @@ class Widget(PortState.Widget):
                 changedCallback=self.getChangedCallback(key),
             )
 
+        self.configWidgets["switch"] = Variables.BooleanButton(
+            default=self.getValue("switch"),
+            changedCallback=self.getChangedCallback("switch"),
+        )
         self.configWidgets["attenuation"] = Input.UnitValueField(
             default=self.getValue("attenuation"),
             allowedUnits=[{"text": "dB", "factor": 1}],
@@ -54,7 +57,8 @@ class Widget(PortState.Widget):
         self.updatePreviewWidget()
 
     def updatePreviewWidget(self):
-        self.previewWidget.setText(generatePreviewText(self.getData()))
+        text = generatePreviewText(self.getData())
+        Variables.setSwitchPreview(self.previewWidget, text, self.getData())
 
     def valueChange(self, valueName, newValue):
         super().valueChange(valueName, newValue)
@@ -73,7 +77,7 @@ def generatePreviewText(data):
     data = _with_defaults(data)
     lines = []
     if data["switch_enable"]:
-        lines.append("ON" if data["switch"] else "OFF")
+        lines.append(Variables.previewText(data["switch"]))
     if data["attenuation_enable"]:
         lines.append(util.unitValueToText(data["attenuation"]))
     if data["freq_enable"]:
@@ -85,7 +89,7 @@ def generatePreviewText(data):
 def getTableViewInfo(data):
     data = _with_defaults(data)
     text = generatePreviewText(data)
-    color = (0, 1, 0) if data["switch_enable"] and data["switch"] else (0, 0, 0)
+    color = Variables.previewColor(data["switch"]) if data["switch_enable"] else (0, 0, 0)
     return {
         "text": text,
         "color": color,

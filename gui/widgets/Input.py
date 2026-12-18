@@ -7,6 +7,7 @@ import gui.widgets.Dataset as Dataset
 import gui.widgets.Design as Design
 import gui.widgets.Formula as Formula
 from gui.widgets.Log import log
+from gui.widgets.VariableTooltip import VariableTooltip
 
 
 class ShortcutEventFilter(QtC.QObject):
@@ -75,6 +76,8 @@ class TextField(RedOutlineWidget, QtW.QLineEdit):  # , ShortcutEventFilter):
         self.dontUpdateMetrics = dontUpdateMetrics
         # ShortcutEventFilter.__init__(self)
         QtW.QLineEdit.__init__(self, default)
+        if replacer is not None:
+            VariableTooltip(self)
         RedOutlineWidget.__init__(self, QtW.QLineEdit)
         self.setFont(Design.ValueFont())
         self.setObjectName("inputField")
@@ -219,6 +222,8 @@ class UnitValueField(RedOutlineWidget, Design.Frame):
         self.dontUpdateMetrics = dontUpdateMetrics
         self.readOnly = False
         self.lineEdit = LineEditWithShortcutEventFilterAndRedOutline(default["text"])
+        if replacer is not None:
+            VariableTooltip(self.lineEdit)
         self.lineEdit.setFont(Design.ValueFont())
         self.lineEdit.setObjectName("inputField")
         self.lineEdit.setAlignment(alignment)
@@ -604,19 +609,19 @@ class DatasetEditor(QtW.QPushButton):
 
 
 class DatalistEditor(QtW.QPushButton):
-    def __init__(self, textGenerator=lambda: "Edit Datalist", default=[], changedCallback=None):
+    def __init__(self, textGenerator=lambda d: "Edit Datalist", default=(), changedCallback=None, boolean=False):
         super(DatalistEditor, self).__init__(textGenerator(default))
         self.textGenerator = textGenerator
+        self.boolean = boolean
         self.datalist = default
         self.setFont(Design.ValueFont())
         self.changedCallback = changedCallback
         self.clicked.connect(self.onClicked)
 
     def onClicked(self):
-        datalist = Datalist.datalistDialog(self.datalist)
+        datalist = Datalist.datalistDialog(self.datalist, boolean=self.boolean)
         if datalist is None or self.datalist == datalist:
             return
-        self.setText(self.textGenerator(datalist))
         self.set(datalist)
         if self.changedCallback is not None:
             self.changedCallback(datalist)
@@ -626,6 +631,7 @@ class DatalistEditor(QtW.QPushButton):
 
     def set(self, datalist):
         self.datalist = datalist
+        self.setText(self.textGenerator(datalist))
 
 
 class CodeEditor(QtW.QPlainTextEdit):

@@ -4,6 +4,7 @@ import gui.crate as crate
 import gui.crate.Actions as Actions
 import gui.crate.FileManager as FileManager
 import gui.widgets.MultiRun
+from gui.boolean_values import is_boolean
 
 DEFAULT_VALUES = {
     "mode": "scan",
@@ -40,7 +41,7 @@ def getDimensionValue(multirunName, dimension, valueName):
 def getVariableValue(multirunName, dimension, variableName, valueName):
     variable = crate.multiruns[multirunName]["dimensions"][dimension]["variables"][variableName]
     if valueName not in variable:
-        variable[valueName] = copy.deepcopy(DEFAULT_VARIABLE_VALUES[valueName])
+        variable[valueName] = copy.deepcopy(variableDefaults(variableName)[valueName])
     return variable[valueName]
 
 
@@ -141,7 +142,7 @@ class DimensionAdd(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"][action["index"]] = action["data"]
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.addDimensionWidget(action["index"])
 
 
@@ -170,7 +171,7 @@ class DimensionDelete(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"].pop(action["index"])
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.deleteDimensionWidget(action["index"])
 
 class DimensionValueChange(Actions.Action):
@@ -215,13 +216,21 @@ class DimensionValueChange(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"][action["index"]][action["valuename"]] = action["newvalue"]
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.dimensionWidgets[action["index"]].valueChange(action["valuename"], action["newvalue"])
 
 
 
+def variableDefaults(name):
+    if is_boolean(crate.variables.get(name, {})):
+        return {**DEFAULT_VARIABLE_VALUES, "mode": "OFF / ON", "datalist": [False, True]}
+    return DEFAULT_VARIABLE_VALUES
+
+
 class VariableAdd(Actions.Action):
-    def __init__(self, name, dimension, variableName, variableData={}):
+    def __init__(self, name, dimension, variableName, variableData=None):
+        if variableData is None:
+            variableData = variableDefaults(variableName)
         super(VariableAdd, self).__init__(
             name=name,
             dimension=dimension,
@@ -256,7 +265,7 @@ class VariableAdd(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"][action["dimension"]]["variables"][action["variablename"]] = action["variabledata"]
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.dimensionWidgets[action["dimension"]].addVariableWidget(action["variablename"])
 
 
@@ -296,7 +305,7 @@ class VariableDelete(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"][action["dimension"]]["variables"].pop(action["variablename"])
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.dimensionWidgets[action["dimension"]].deleteVariableWidget(action["variablename"])
 
 
@@ -345,5 +354,5 @@ class VariableValueChange(Actions.Action):
     def do(action):
         crate.multiruns[action["name"]]["dimensions"][action["dimension"]]["variables"][action["variablename"]][action["valuename"]] = action["newvalue"]
         FileManager.saveMultiRuns()
-        if gui.widgets.MultiRun.dock.configWidget.name == action["name"]:
+        if getattr(gui.widgets.MultiRun.dock.configWidget, "name", None) == action["name"]:
             gui.widgets.MultiRun.dock.configWidget.dimensionWidgets[action["dimension"]].variableWidgets[action["variablename"]].valueChange(action["valuename"], action["newvalue"])

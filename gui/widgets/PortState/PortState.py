@@ -8,6 +8,7 @@ import gui.widgets.Design as Design
 import gui.widgets.SequenceEditor as SequenceEditor
 import gui.widgets.TableSequenceView as TableSequenceView
 import gui.widgets.Viewer as Viewer
+from gui.widgets.VariableTooltip import VariableTooltip
 
 
 # ABSTRACT CLASS - OVERRIDDEN BY CLASSES FOR SPECIFIC MODULE, e.g. TTL, URUKUL...
@@ -79,6 +80,7 @@ class Widget(Design.HBox):
 
     def generatePreviewWidget(self):
         widget = Design.Button("not implemented", flat=False, size="medium")
+        VariableTooltip(widget)
         widget.clicked.connect(self.openConfigButtonClicked)
         widget.onRightClick = self.openConfigButtonClicked
         return widget

@@ -12,6 +12,7 @@ import gui.widgets.Input as Input
 import gui.widgets.PortState as PortState
 import gui.widgets.Variables as Variables
 from gui.widgets.Log import log
+from gui.widgets.VariableTooltip import expressionHint, wrapHint
 
 dock = None
 sequenceEditorDock = None
@@ -159,12 +160,12 @@ class Dock(gui.widgets.Dock.Dock):
                     "seqName": sequenceName,
                     "segData": segData,
                     "segName": segName,
-                    "header": util.unitValueToText(segData["duration"]),
+                    "header": util.unitValueToText(crate.Sequences.displayDuration(segData)),
                     "sequences_begin": [None] * 5,
                     "sequences_end": [None] * 5,
                 }
                 for segName, segData in crate.sequences[sequenceName]["segments"].items()
-                if segData["enabled"]
+                if Variables.previewState(segData["enabled"])
             ]
         else:
             toExpandSegmentDicts = [
@@ -177,7 +178,7 @@ class Dock(gui.widgets.Dock.Dock):
                     "sequences_end": [None] * 5,
                 }
                 for segName, segData in crate.sequences[sequenceName]["segments"].items()
-                if segData["enabled"]
+                if Variables.previewState(segData["enabled"])
             ]
             for i in range(5):  # expand up to 5 levels of subsequences
                 segmentDicts = []
@@ -185,7 +186,7 @@ class Dock(gui.widgets.Dock.Dock):
                     seqName = segDict["seqName"]
                     segData = segDict["segData"]
                     segName = segDict["segName"]
-                    if not segData["enabled"]:
+                    if not Variables.previewState(segData["enabled"]):
                         continue
                     if segData["type"] in ["portstate", "triggerwait"]:
                         segmentDicts += [
@@ -215,7 +216,7 @@ class Dock(gui.widgets.Dock.Dock):
                                         "sequences_end": [None] * 5,
                                     }
                                     for subSegName, subSegData in crate.sequences[segData["subsequence"]]["segments"].items()
-                                    if subSegData["enabled"]
+                                    if Variables.previewState(subSegData["enabled"])
                                 ]
                                 if len(expansion) > 0:
                                     expansion[0]["sequences_begin"] = segDict["sequences_begin"].copy()
@@ -266,6 +267,8 @@ class Dock(gui.widgets.Dock.Dock):
         leftNeighboor = [None] * len(portNames)
         for j, segDict in enumerate(segmentDicts):
             segData = segDict["segData"]
+            header = self.tableWidget.horizontalHeaderItem(j)
+            header.setToolTip(wrapHint(expressionHint(header.text())))
             for i, port in enumerate(portNames):
                 if segData["type"] == "subsequence":
                     item = TableWidgetItem("~", backgroundColor=(0.5, 0.5, 0.5))
@@ -295,6 +298,14 @@ class Dock(gui.widgets.Dock.Dock):
                             nextBackgroundColor=(tv["next_color"] if "next_color" in tv else None),
                             onRightClick=openConfigCall,
                         )
+                        binding = portData.get("state")
+                        if portData.get("switch_enable"):
+                            binding = portData.get("switch")
+                        item.setToolTip(wrapHint(Variables.previewHint(tv["text"], binding)))
+                        if item.nextText == item.text():
+                            item.nextHint = item.toolTip()
+                        elif item.nextText:
+                            item.nextHint = wrapHint(Variables.previewHint(item.nextText, binding))
                         self.tableWidget.setItem(i, j, item)
                         leftNeighboor[i] = item
                     else:
@@ -308,6 +319,8 @@ class Dock(gui.widgets.Dock.Dock):
                             nextBackgroundColor=nextBackgroundColor,
                             onRightClick=None,
                         )
+                        if nextText:
+                            item.setToolTip(leftNeighboor[i].nextHint)
                         self.tableWidget.setItem(i, j, item)
                         
                         
@@ -407,6 +420,7 @@ class TableWidgetItem(QtW.QTableWidgetItem):
         self.onRightClick = onRightClick
         self.pixmapInfo = pixmapInfo
         self.nextText = nextText
+        self.nextHint = ""
         self.nextBackgroundColor = nextBackgroundColor
         if color is not None:
             self.setForeground(ThemeColor(color, 0.5))
